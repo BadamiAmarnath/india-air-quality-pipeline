@@ -1,0 +1,10 @@
+# Pipeline runtime: ingestion + dbt. Pinned to the versions this project was tested with.
+# (Airflow is NOT in here: it runs in Docker, with this list in its own virtualenv.)
+requests==2.34.2
+python-dotenv==1.2.4
+cryptography==50.0.2
+duckdb==2.0.1
+snowflake-connector-python==5.2.0
+dbt-core==1.12.7
+dbt-duckdb==1.11.1
+dbt-snowflake==1.12.5

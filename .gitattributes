@@ -1,0 +1,7 @@
+# Store and check out text files with LF endings, so the same files work on Windows
+# and inside the Linux containers (Dockerfile, shell, SQL, YAML).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.twbx binary

@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Secrets: never commit these
+.env
+secrets/
+*.p8
+*.pem
+
+# Raw API files and the local DuckDB warehouse (the pipeline rebuilds them)
+/data/
+*.duckdb
+*.duckdb.wal
+
+# dbt
+dbt/aq/target/
+dbt/aq/dbt_packages/
+dbt/aq/logs/
+dbt/aq/.user.yml
+logs/
+
+# Airflow (Docker)
+airflow-runtime/
+
+# Personal planning notes, not part of the public repo
+project_plan_*.pdf

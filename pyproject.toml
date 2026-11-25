@@ -1,0 +1,16 @@
+# Tool settings only (the pipeline is run with `python -m ingestion.<tool>`, not installed).
+
+[tool.pytest.ini_options]
+testpaths = ["ingestion/tests", "tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["dbt/aq/dbt_packages", "dbt/aq/target", "airflow-runtime"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ingestion"]
