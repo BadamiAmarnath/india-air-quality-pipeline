@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    name: Lint, tests, dbt build (DuckDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WAREHOUSE: duckdb   # CI needs no secrets and spends no Snowflake credits
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Unit tests (pytest, no network)
+        run: pytest
+
+      - name: dbt deps + parse
+        run: |
+          python -m ingestion.run_dbt deps
+          python -m ingestion.run_dbt parse
+
+      - name: Load a saved day of real API data (20 cities x 2 sources) into DuckDB
+        run: python -m ingestion.load --date 2026-11-24 --raw-dir ingestion/tests/fixtures/raw
+
+      - name: dbt build (every model and every test)
+        run: python -m ingestion.run_dbt build
+
+      - name: Row-count checks
+        run: python -m ingestion.checks --date 2026-11-24
+
+  dag:
+    name: Airflow DAG integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Airflow 3.4 (official constraints)
+        run: >
+          pip install "apache-airflow==3.4.0" apache-airflow-providers-standard pytest
+          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.11.txt
+
+      - name: DAG tests
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+        run: pytest tests/test_dag_integrity.py
