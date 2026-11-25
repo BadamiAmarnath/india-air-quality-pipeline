@@ -1,0 +1,51 @@
+sources:
+  - name: raw
+    description: >
+      Raw layer written by ingestion/load.py. One row per source, city and day; the
+      Open-Meteo response is stored untouched in `payload` (VARIANT in Snowflake, JSON in
+      DuckDB). Loads replace whole dates, so a re-run never creates duplicates.
+    schema: raw
+    config:
+      loaded_at_field: loaded_at
+      freshness:
+        warn_after: {count: 24, period: hour}
+        error_after: {count: 26, period: hour}
+    tables:
+      - name: air_quality_hourly
+        description: Open-Meteo air-quality responses (CAMS global model), one per city per day.
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [city_id, data_date]
+        columns:
+          - name: city_id
+            data_tests: [not_null]
+          - name: data_date
+            description: The IST day the response covers (00:00-23:00 local time).
+            data_tests: [not_null]
+          - name: payload
+            description: The API response; hourly values are parallel arrays under `hourly`.
+          - name: source_file
+            description: The raw file the row came from (same path as in the stage).
+          - name: extracted_at
+            description: When the API was called (UTC).
+          - name: loaded_at
+            description: When the row was loaded (UTC); used for source freshness.
+
+      - name: weather_hourly
+        description: Open-Meteo weather responses (forecast or historical-forecast API), one per city per day.
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [city_id, data_date]
+        columns:
+          - name: city_id
+            data_tests: [not_null]
+          - name: data_date
+            data_tests: [not_null]
+
+      - name: cities
+        description: The city list from ingestion/cities.csv, reloaded with every load.
+        columns:
+          - name: city_id
+            data_tests: [unique, not_null]

@@ -1,0 +1,7 @@
+category_rank,category,pm25_min_ugm3,pm25_max_ugm3,aqi_min,aqi_max
+1,Good,0,30,0,50
+2,Satisfactory,31,60,51,100
+3,Moderate,61,90,101,200
+4,Poor,91,120,201,300
+5,Very Poor,121,250,301,400
+6,Severe,251,100000,401,500

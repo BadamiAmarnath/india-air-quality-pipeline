@@ -1,0 +1,139 @@
+models:
+  - name: dim_city
+    description: One row per city, with state, region and whether it is on the coast.
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [North, West, South, East, Central, Northeast]
+      - name: is_coastal
+        description: City is on the sea coast (sea breezes tend to clean the air).
+
+  - name: dim_date
+    description: One row per calendar day, with the IMD season.
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+      - name: season
+        description: "IMD seasons: Winter Jan-Feb, Summer Mar-May, Monsoon Jun-Sep, Post-monsoon Oct-Dec."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Winter, Summer, Monsoon, Post-monsoon]
+
+  - name: fct_city_hourly
+    description: >
+      Grain: one row per city per hour (IST). All pollutants and weather side by side.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [city_id, hour_ts_ist]
+      # Every city must have exactly 24 hourly rows for every day it has data.
+      - expect_rows_per_group:
+          arguments:
+            group_by_columns: [city_id, date_day]
+            expected_rows: 24
+    columns:
+      - name: city_hour_key
+        description: Surrogate key of city_id + hour_ts_ist.
+        data_tests: [unique, not_null]
+      - name: city_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_city')
+                field: city_id
+      - name: date_day
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: hour_of_day
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 23
+      - name: pm2_5_ugm3
+        data_tests:
+          - not_null:
+              config:
+                severity: warn   # a missing reading is worth a warning, not a failed run
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 2000
+      - name: relative_humidity_pct
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: is_pm25_above_safe_limit
+        description: PM2.5 above India's 24-hour standard of 60 µg/m³ (var pm25_safe_limit_ugm3).
+
+  - name: fct_city_daily
+    description: >
+      Grain: one row per city per day. 24-hour average and maximum PM2.5, the Indian
+      (CPCB) PM2.5 AQI category for the day, hours above the safe limit, rain and wind.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [city_id, date_day]
+    columns:
+      - name: city_day_key
+        data_tests: [unique, not_null]
+      - name: city_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_city')
+                field: city_id
+      - name: date_day
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: avg_pm2_5_ugm3
+        description: 24-hour average PM2.5, µg/m³ (what the CPCB category is based on).
+      - name: cpcb_pm25_category
+        description: Indian National AQI category for PM2.5, from the rounded 24-hour average.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [Good, Satisfactory, Moderate, Poor, Very Poor, Severe]
+      - name: hours_above_safe_limit
+        description: Hours in the day with PM2.5 above 60 µg/m³.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 24
+      - name: total_precipitation_mm
+        description: Rain for the day, mm.
+      - name: is_rainy_day
+        description: At least 2.5 mm of rain (the IMD definition of a rainy day).
+      - name: is_complete_day
+        description: All 24 hours present, with a PM2.5 value for each.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [true]
+              config:
+                severity: warn
+
+  - name: rpt_pm25_by_hour_of_day
+    description: Average PM2.5 by city, month and hour of day, for the dashboard heatmap.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [city_id, year_month, hour_of_day]

@@ -1,0 +1,36 @@
+name: aq
+version: "1.0.0"
+config-version: 2
+profile: aq
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # India's NAAQS 24-hour standard for PM2.5 (CPCB). Hours above it count as "unsafe".
+  pm25_safe_limit_ugm3: 60
+  # IMD: a "rainy day" has at least 2.5 mm of rain.
+  rainy_day_min_mm: 2.5
+  # Range of dim_date (end is exclusive). Covers all history the air-quality API has.
+  date_spine_start: "2022-01-01"
+  date_spine_end: "2031-01-01"
+
+models:
+  aq:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  aq:
+    +schema: reference

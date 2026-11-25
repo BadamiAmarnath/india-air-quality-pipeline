@@ -1,0 +1,102 @@
+models:
+  - name: stg_air_quality_hourly
+    description: >
+      Hourly air quality per city. Concentrations in µg/m³ from the CAMS global model.
+      Times are IST as returned by the API (we ask for timezone=Asia/Kolkata so each day is
+      a whole IST day); hour_ts_utc is derived from the response's UTC offset.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [city_id, hour_ts_ist]
+    columns:
+      - name: city_id
+        data_tests: [not_null]
+      - name: hour_ts_ist
+        description: Start of the hour, India Standard Time.
+        data_tests: [not_null]
+      - name: hour_ts_utc
+        description: Start of the hour, UTC (IST - 5:30).
+        data_tests: [not_null]
+      - name: date_ist
+        data_tests: [not_null]
+      - name: pm2_5_ugm3
+        description: Fine particles (≤2.5 µm), µg/m³.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 2000
+      - name: pm10_ugm3
+        description: Coarse particles (≤10 µm), µg/m³.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 5000
+      - name: no2_ugm3
+        description: Nitrogen dioxide, µg/m³.
+      - name: so2_ugm3
+        description: Sulphur dioxide, µg/m³.
+      - name: o3_ugm3
+        description: Ozone, µg/m³.
+      - name: co_ugm3
+        description: Carbon monoxide, µg/m³.
+      - name: us_aqi
+        description: US EPA AQI (0-500) as computed by Open-Meteo.
+      - name: european_aqi
+        description: European AQI as computed by Open-Meteo.
+
+  - name: stg_weather_hourly
+    description: Hourly weather per city (IST), from the forecast / historical-forecast APIs.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [city_id, hour_ts_ist]
+    columns:
+      - name: city_id
+        data_tests: [not_null]
+      - name: hour_ts_ist
+        data_tests: [not_null]
+      - name: date_ist
+        data_tests: [not_null]
+      - name: temperature_c
+        description: Air temperature at 2 m, °C.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -30
+                max_value: 55
+      - name: relative_humidity_pct
+        description: Relative humidity at 2 m, %.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: precipitation_mm
+        description: Total precipitation in the hour (rain + showers), mm.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: rain_mm
+        description: Rain from large-scale weather systems in the hour, mm.
+      - name: wind_speed_kmh
+        description: Wind speed at 10 m, km/h.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 250
+      - name: wind_direction_deg
+        description: Wind direction at 10 m, degrees.
+      - name: surface_pressure_hpa
+        description: Surface pressure, hPa.
+      - name: cloud_cover_pct
+        description: Total cloud cover, %.
+
+  - name: stg_cities
+    description: City reference data.
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]

@@ -1,0 +1,35 @@
+seeds:
+  - name: cpcb_pm25_bands
+    description: >
+      India's National Air Quality Index (CPCB, 2014) bands for PM2.5, 24-hour average in
+      µg/m³: Good 0-30, Satisfactory 31-60, Moderate ("moderately polluted") 61-90,
+      Poor 91-120, Very Poor 121-250, Severe above 250. Checked against
+      https://ies.gov.in/arthapedia/concept/national-air-quality-index on 2026-11-25.
+      The official table uses whole numbers, so averages are rounded before matching.
+      Severe has no upper bound; 100000 stands in for "no limit".
+    config:
+      column_types:
+        category_rank: integer
+        category: varchar
+        pm25_min_ugm3: integer
+        pm25_max_ugm3: integer
+        aqi_min: integer
+        aqi_max: integer
+    columns:
+      - name: category_rank
+        description: 1 = Good ... 6 = Severe
+        data_tests:
+          - unique
+          - not_null
+      - name: category
+        data_tests:
+          - unique
+          - not_null
+      - name: pm25_min_ugm3
+        description: Lowest rounded 24-hour PM2.5 average in this band (inclusive)
+      - name: pm25_max_ugm3
+        description: Highest rounded 24-hour PM2.5 average in this band (inclusive)
+      - name: aqi_min
+        description: AQI sub-index at the bottom of the band
+      - name: aqi_max
+        description: AQI sub-index at the top of the band
