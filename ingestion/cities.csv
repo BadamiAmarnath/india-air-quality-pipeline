@@ -1,0 +1,21 @@
+city_id,city_name,state,region,latitude,longitude,is_coastal
+delhi,Delhi,Delhi,North,28.6139,77.2090,false
+mumbai,Mumbai,Maharashtra,West,19.0760,72.8777,true
+kolkata,Kolkata,West Bengal,East,22.5726,88.3639,false
+chennai,Chennai,Tamil Nadu,South,13.0827,80.2707,true
+bengaluru,Bengaluru,Karnataka,South,12.9716,77.5946,false
+hyderabad,Hyderabad,Telangana,South,17.3850,78.4867,false
+ahmedabad,Ahmedabad,Gujarat,West,23.0225,72.5714,false
+pune,Pune,Maharashtra,West,18.5204,73.8567,false
+jaipur,Jaipur,Rajasthan,North,26.9124,75.7873,false
+lucknow,Lucknow,Uttar Pradesh,North,26.8467,80.9462,false
+kanpur,Kanpur,Uttar Pradesh,North,26.4499,80.3319,false
+patna,Patna,Bihar,East,25.5941,85.1376,false
+bhopal,Bhopal,Madhya Pradesh,Central,23.2599,77.4126,false
+chandigarh,Chandigarh,Chandigarh,North,30.7333,76.7794,false
+guwahati,Guwahati,Assam,Northeast,26.1445,91.7362,false
+bhubaneswar,Bhubaneswar,Odisha,East,20.2961,85.8245,false
+kochi,Kochi,Kerala,South,9.9312,76.2673,true
+visakhapatnam,Visakhapatnam,Andhra Pradesh,South,17.6868,83.2185,true
+nagpur,Nagpur,Maharashtra,Central,21.1458,79.0882,false
+indore,Indore,Madhya Pradesh,Central,22.7196,75.8577,false
