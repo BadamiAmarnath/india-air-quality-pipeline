@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import logging
 import sys
 from pathlib import Path
@@ -59,9 +60,88 @@ def write_csv(path: Path, columns: list[str], rows: list[tuple]) -> None:
             writer.writerow(round(v, 2) if isinstance(v, float) else v for v in row)
 
 
+# Small aggregates for the web dashboard (docs/index.html, served by GitHub Pages).
+SITE_QUERIES = {
+    "meta": """
+        select cast(min(date_day) as varchar) as first_day, cast(max(date_day) as varchar) as last_day,
+               count(distinct date_day) as days, count(distinct city_id) as cities,
+               count(*) * 24 as hourly_rows
+        from marts.fct_city_daily
+    """,
+    "ranking": """
+        with last_day as (select max(date_day) as d from marts.fct_city_daily)
+        select c.city_name as city, c.region,
+               round(avg(f.avg_pm2_5_ugm3), 1) as avg_12m,
+               round(avg(case when f.date_day > last_day.d - 30 then f.avg_pm2_5_ugm3 end), 1) as avg_30d
+        from marts.fct_city_daily f
+        join marts.dim_city c on c.city_id = f.city_id
+        cross join last_day
+        where f.date_day > last_day.d - 365
+        group by c.city_name, c.region
+        order by avg_12m desc
+    """,
+    "categories": """
+        with last_day as (select max(date_day) as d from marts.fct_city_daily)
+        select c.city_name as city, f.cpcb_pm25_category as category, count(*) as days
+        from marts.fct_city_daily f
+        join marts.dim_city c on c.city_id = f.city_id
+        cross join last_day
+        where f.date_day > last_day.d - 365
+        group by c.city_name, f.cpcb_pm25_category
+    """,
+    "heatmap": """
+        select c.city_name as city, h.hour_of_day as hour, round(avg(h.pm2_5_ugm3), 1) as pm25
+        from marts.fct_city_hourly h
+        join marts.dim_city c on c.city_id = h.city_id
+        join marts.dim_date d on d.date_day = h.date_day
+        where d.month in (10, 11, 12, 1, 2)
+        group by c.city_name, h.hour_of_day
+    """,
+    "monthly": """
+        select c.city_name as city, d.year_month as month, round(avg(f.avg_pm2_5_ugm3), 1) as pm25
+        from marts.fct_city_daily f
+        join marts.dim_city c on c.city_id = f.city_id
+        join marts.dim_date d on d.date_day = f.date_day
+        group by c.city_name, d.year_month
+        order by d.year_month
+    """,
+    "weather": """
+        with days as (
+            select f.city_id, d.year_month, f.avg_pm2_5_ugm3 as pm25, f.is_rainy_day,
+                   case when f.avg_wind_speed_kmh < 5 then 'Calm (<5 km/h)'
+                        when f.avg_wind_speed_kmh < 10 then 'Light (5-10)'
+                        when f.avg_wind_speed_kmh < 15 then 'Moderate (10-15)'
+                        else 'Windy (15+)' end as wind_band
+            from marts.fct_city_daily f join marts.dim_date d on d.date_day = f.date_day
+        ),
+        rel as (
+            select *, pm25 / avg(pm25) over (partition by city_id, year_month) as ratio from days
+        )
+        select 'wind' as factor, wind_band as bucket, count(*) as days,
+               round(100 * (avg(ratio) - 1), 1) as pct_vs_normal
+        from rel group by wind_band
+        union all
+        select 'rain', case when is_rainy_day then 'Rainy day (2.5+ mm)' else 'Dry day' end,
+               count(*), round(100 * (avg(ratio) - 1), 1)
+        from rel group by is_rainy_day
+    """,
+}
+
+
+def write_site_data(warehouse, path: Path) -> None:
+    data = {}
+    for name, sql in SITE_QUERIES.items():
+        columns, rows = warehouse.fetch(sql)
+        records = [dict(zip(columns, row, strict=True)) for row in rows]
+        data[name] = records[0] if name == "meta" else records
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, separators=(",", ":"), default=str), "utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default=str(PROJECT_ROOT / "dashboard" / "data"))
+    parser.add_argument("--site", default=str(PROJECT_ROOT / "docs" / "data.json"))
     args = parser.parse_args(argv)
     configure_logging()
 
@@ -73,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
             path = out_dir / f"{name}.csv"
             write_csv(path, columns, rows)
             log.info("wrote %s (%d rows)", path, len(rows))
+        site_path = resolve_path(args.site)
+        write_site_data(warehouse, site_path)
+        log.info("wrote %s (web dashboard data)", site_path)
     finally:
         warehouse.close()
     return 0

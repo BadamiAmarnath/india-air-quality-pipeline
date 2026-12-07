@@ -47,10 +47,10 @@ resolve_target_date ─┬─> extract_air_quality ─┬─> load_raw ─> dbt_
 | | |
 |---|---|
 | Cities | 20, every region of India |
-| History | 1 Jan 2024 → 24 Nov 2026: 1,059 days, then one new day every morning |
-| Raw documents | 42,360 (21,180 per source = 20 cities × 1,059 days) |
-| Hourly fact rows | 508,320 in `fct_city_hourly` (20 × 24 × 1,059) |
-| Backfill | 1,400 API requests (one per city per month per source), 0 failed |
+| History | 1 Jan 2024 → 6 Dec 2026: 1,071 days, one new day every morning |
+| Raw documents | 42,840 (21,420 per source = 20 cities × 1,071 days) |
+| Hourly fact rows | 514,080 in `fct_city_hourly` (20 × 24 × 1,071) |
+| Backfill | 1,400 API requests (one per city per month per source), 0 failed; then daily loads |
 | dbt | 9 models, 1 seed, 62 data tests: all pass on the full history (build: 30 s on DuckDB) |
 | Python tests | 42 pytest tests (no network) + 6 Airflow DAG tests |
 | Cost | ₹0: free APIs, Snowflake trial, GitHub Actions free for public repos |
@@ -60,15 +60,16 @@ resolve_target_date ─┬─> extract_air_quality ─┬─> load_raw ─> dbt_
 From `dbt/aq/analyses/` (run them against the marts to reproduce every number):
 
 1. **Delhi has the worst air, at almost four times Bengaluru's level.** Over the last 12 months
-   Delhi averaged **88 µg/m³** of PM2.5, 2.2× India's annual standard of 40, with **141 days**
-   rated Poor or worse. Bengaluru (23.2) and Chennai (23.5) were the cleanest. The five worst
+   Delhi averaged **90 µg/m³** of PM2.5, 2.25× India's annual standard of 40, with **145 days**
+   rated Poor or worse. Bengaluru (22.9) and Chennai (23.4) were the cleanest. The five worst
    cities (Delhi, Patna, Lucknow, Kanpur, Kolkata) all lie on the Indo-Gangetic Plain; 9 of the
    20 cities were above the annual standard.
-2. **November is smog season, every year.** Delhi's November average was 115.5 (2024),
-   101.6 (2025) and 112.3 µg/m³ (2026, to the 24th), with 14, 8 and 10 Very Poor days.
+2. **November is smog season, every year, and 2026 was the worst of the three.** Delhi's
+   November average was 115.5 (2024), 101.6 (2025) and **119.3 µg/m³ (2026)**, with 14, 8 and 14
+   Very Poor days; Lucknow (110.3) and Kanpur (103.0) also had their worst November in 2026.
 3. **The air is worst late at night.** From October to February, PM2.5 across all cities peaks
-   at **22:00 IST (64.5 µg/m³)** and is lowest at **15:00 (39.5)**. In Delhi the late-night level
-   is 2.1× the afternoon one (120.9 vs 56.8). Wind is weakest at night, so pollution builds up.
+   at **22:00 IST (65.0 µg/m³)** and is lowest at **15:00 (39.8)**. In Delhi the late-night level
+   is 2.1× the afternoon one (122.8 vs 57.5). Wind is weakest at night, so pollution builds up.
 4. **Wind cleans the air more than rain.** Compared with the same city in the same month, windy
    days (15+ km/h average) have **21% less PM2.5** and calm days (under 5 km/h) **13% more**.
    Rainy days (2.5 mm or more) have 7.6% less, and dry days 2.8% more.
@@ -78,6 +79,17 @@ values for a coarse grid cell around each city, not readings from a street-level
 Models smooth out the sharpest local peaks, so the dataset has only one Severe day (Delhi,
 10 January 2025: 24-hour average 257 µg/m³), fewer than CPCB station data would show. The
 trends, rankings and daily cycles are what this data is good for.
+
+## Dashboard
+
+**Live:** https://badamiamarnath.github.io/india-air-quality-pipeline/ (GitHub Pages, `docs/`)
+
+The plan's four views, rebuilt from the marts every time `python -m ingestion.export_marts` runs:
+city ranking, hour-of-day heatmap, days per CPCB category, and rain/wind vs PM2.5, plus a
+monthly trend per city. A Tableau Public version can be built from the same marts
+(`dashboard/README.md`).
+
+![Hour-of-day heatmap](dashboard/web_dashboard_heatmap.jpg)
 
 ## Data model
 
@@ -153,7 +165,7 @@ Every step is a small CLI. Airflow calls exactly these, so a step can always be 
 | `python -m ingestion.load --date D` (or `--start/--end`) | Replaces those dates in the RAW tables (DuckDB or Snowflake) |
 | `python -m ingestion.run_dbt build` | Any dbt command, with settings from `.env` |
 | `python -m ingestion.checks --date D` | 20 raw docs per source, 480 hourly rows, 20 complete days |
-| `python -m ingestion.export_marts` | Dashboard CSVs in `dashboard/data/` |
+| `python -m ingestion.export_marts` | Dashboard CSVs in `dashboard/data/` and `docs/data.json` for the web dashboard |
 | `python -m ingestion.snowflake_keygen` | Key pair + one-time Snowflake setup script |
 
 ## Design decisions
@@ -216,7 +228,8 @@ Every step is a small CLI. Airflow calls exactly these, so a step can always be 
 ├── Dockerfile               Airflow 3.4 image + a separate venv for the pipeline
 ├── docker-compose.yaml      Airflow (LocalExecutor) + Postgres
 ├── snowflake/               one-time account setup (warehouse, DB, role, service user, monitor)
-├── dashboard/               Tableau guide and the exported CSVs
+├── dashboard/               exported CSVs, Tableau guide, screenshot
+├── docs/                    web dashboard (GitHub Pages): index.html + data.json
 ├── tests/                   Airflow DAG tests (run in CI)
 └── .github/workflows/ci.yml
 ```

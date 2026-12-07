@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>India Air Quality Dashboard</title>
+<meta name="description" content="Hourly air quality and weather for 20 Indian cities, from a daily Snowflake + dbt + Airflow pipeline.">
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e3df;
+    --accent: #b4442b; --good: #2e8b57;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --panel: #1f1f1d; --text: #ecebe7; --muted: #a3a29c; --line: #34332f;
+            --accent: #e0745a; --good: #5cb98a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 16px; margin: 0 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .kpi { padding: 12px 14px; }
+  .kpi b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 16px; }
+  .card { padding: 16px; min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .chart { position: relative; height: 420px; }
+  .chart.short { height: 300px; }
+  .heat { overflow-x: auto; }
+  .heat table { border-collapse: collapse; font-size: 12px; width: 100%; min-width: 640px; }
+  .heat td { height: 18px; padding: 0; min-width: 18px; }
+  .heat th { font-weight: normal; color: var(--muted); text-align: right; padding-right: 8px; white-space: nowrap; }
+  .heat thead th { text-align: center; padding: 0 0 4px; }
+  select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+           border-radius: 6px; padding: 4px 8px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Which Indian cities have the worst air?</h1>
+  <p class="sub">PM2.5 and weather, hourly, for 20 cities. Updated daily by an Airflow → Snowflake → dbt pipeline.
+    <span id="range"></span></p>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. City ranking: average PM2.5</h2>
+      <p class="note">Last 12 months vs last 30 days, µg/m³. Dashed line: India's 24-hour standard (60).</p>
+      <div class="chart"><canvas id="ranking"></canvas></div>
+    </section>
+    <section class="card">
+      <h2>3. Days per Indian AQI category</h2>
+      <p class="note">CPCB category of each day's 24-hour PM2.5 average, last 12 months.</p>
+      <div class="chart"><canvas id="categories"></canvas></div>
+    </section>
+    <section class="card wide">
+      <h2>2. When is the air worst? Hour of day (IST), October to February</h2>
+      <p class="note">Average PM2.5 per city and hour. Darker = dirtier. Pollution builds up at night when the wind drops.</p>
+      <div class="heat" id="heatmap"></div>
+    </section>
+    <section class="card">
+      <h2>4. Does weather clean the air?</h2>
+      <p class="note">PM2.5 compared with the same city in the same month (0 = normal for that city and month).</p>
+      <div class="chart short"><canvas id="weather"></canvas></div>
+    </section>
+    <section class="card">
+      <h2>Monthly trend</h2>
+      <p class="note">Average PM2.5 by month for <select id="citySel" aria-label="City"></select> vs Bengaluru.</p>
+      <div class="chart short"><canvas id="monthly"></canvas></div>
+    </section>
+  </div>
+
+  <footer>
+    Data: Open-Meteo (CAMS global model for air quality). These are modelled values for the area around each
+    city, not CPCB station readings, so the sharpest local peaks are smoothed out.
+    Code: <a href="https://github.com/BadamiAmarnath/india-air-quality-pipeline">github.com/BadamiAmarnath/india-air-quality-pipeline</a>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const CATS = ["Good", "Satisfactory", "Moderate", "Poor", "Very Poor", "Severe"];
+const CAT_COLORS = ["#2e8b57", "#9acd32", "#e6c229", "#f08c2a", "#d7301f", "#7f0000"];
+const css = getComputedStyle(document.documentElement);
+const TEXT = css.getPropertyValue("--muted").trim();
+const LINE = css.getPropertyValue("--line").trim();
+const ACCENT = css.getPropertyValue("--accent").trim();
+Chart.defaults.color = TEXT;
+Chart.defaults.borderColor = LINE;
+Chart.defaults.font.family = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+
+const fmt = n => n.toLocaleString("en-IN");
+// yellow -> orange -> dark red, readable on light and dark backgrounds
+const HEAT_STOPS = [[255, 237, 160], [240, 140, 42], [127, 0, 0]];
+function heatColor(t) {
+  t = Math.max(0, Math.min(1, t));
+  const i = t < 0.5 ? 0 : 1, u = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
+  const c = HEAT_STOPS[i].map((a, k) => Math.round(a + (HEAT_STOPS[i + 1][k] - a) * u));
+  return `rgb(${c.join(",")})`;
+}
+
+fetch("data.json").then(r => r.json()).then(d => {
+  const m = d.meta;
+  document.getElementById("range").textContent = `Data ${m.first_day} to ${m.last_day}.`;
+  const worst = d.ranking[0], best = d.ranking[d.ranking.length - 1];
+  document.getElementById("kpis").innerHTML = [
+    [m.cities, "cities"], [fmt(m.days), "days of history"], [fmt(m.hourly_rows), "hourly rows"],
+    [`${worst.avg_12m}`, `${worst.city}, µg/m³ (worst, 12 months)`],
+    [`${best.avg_12m}`, `${best.city}, µg/m³ (cleanest)`],
+  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  // 1. ranking
+  const cities = d.ranking.map(r => r.city);
+  new Chart(document.getElementById("ranking"), {
+    type: "bar",
+    data: { labels: cities, datasets: [
+      { label: "Last 12 months", data: d.ranking.map(r => r.avg_12m), backgroundColor: ACCENT },
+      { label: "Last 30 days", data: d.ranking.map(r => r.avg_30d), backgroundColor: "rgba(127,127,127,0.45)" },
+    ]},
+    options: { indexAxis: "y", maintainAspectRatio: false,
+      scales: { x: { title: { display: true, text: "PM2.5 µg/m³" } }, y: { ticks: { autoSkip: false } } },
+      plugins: { legend: { position: "bottom" } } },
+    plugins: [{ id: "limit", afterDraw(c) {
+      const x = c.scales.x.getPixelForValue(60), { top, bottom } = c.chartArea, ctx = c.ctx;
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = TEXT; ctx.beginPath();
+      ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+    }}],
+  });
+
+  // 3. categories (same city order as the ranking)
+  const catCount = {};
+  d.categories.forEach(r => { (catCount[r.city] ??= {})[r.category] = r.days; });
+  new Chart(document.getElementById("categories"), {
+    type: "bar",
+    data: { labels: cities, datasets: CATS.map((c, i) => ({
+      label: c, data: cities.map(city => (catCount[city] || {})[c] || 0), backgroundColor: CAT_COLORS[i] })) },
+    options: { indexAxis: "y", maintainAspectRatio: false,
+      scales: { x: { stacked: true, max: 365, title: { display: true, text: "days" } }, y: { stacked: true, ticks: { autoSkip: false } } },
+      plugins: { legend: { position: "bottom" } } },
+  });
+
+  // 2. heatmap table
+  const heat = {}; let max = 0, min = Infinity;
+  d.heatmap.forEach(r => { (heat[r.city] ??= [])[r.hour] = r.pm25; max = Math.max(max, r.pm25); min = Math.min(min, r.pm25); });
+  const hours = [...Array(24).keys()];
+  let html = "<table><thead><tr><th></th>" + hours.map(h => `<th>${h}</th>`).join("") + "</tr></thead><tbody>";
+  cities.forEach(city => {
+    html += `<tr><th>${city}</th>` + hours.map(h => {
+      const v = heat[city]?.[h] ?? 0;
+      return `<td title="${city}, ${h}:00 IST: ${v} µg/m³" style="background: ${heatColor((v - min) / (max - min))}"></td>`;
+    }).join("") + "</tr>";
+  });
+  const stops = [0, 0.25, 0.5, 0.75, 1].map(t => `<span style="display:inline-block;width:28px;height:12px;background:${heatColor(t)}"></span>`).join("");
+  document.getElementById("heatmap").innerHTML = html + "</tbody></table>" +
+    `<p class="note" style="margin-top:8px">${Math.round(min)} µg/m³ ${stops} ${Math.round(max)} µg/m³. Hover a cell for its value.</p>`;
+
+  // 4. weather effect
+  const w = d.weather.slice().sort((a, b) => a.factor.localeCompare(b.factor) || a.bucket.localeCompare(b.bucket));
+  new Chart(document.getElementById("weather"), {
+    type: "bar",
+    data: { labels: w.map(r => r.bucket), datasets: [{ label: "% PM2.5 vs normal",
+      data: w.map(r => r.pct_vs_normal),
+      backgroundColor: w.map(r => r.pct_vs_normal < 0 ? css.getPropertyValue("--good").trim() : ACCENT) }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: c => `${c.raw > 0 ? "+" : ""}${c.raw}% (${fmt(w[c.dataIndex].days)} days)` } } },
+      scales: { y: { title: { display: true, text: "% vs city-month average" } } } },
+  });
+
+  // monthly trend
+  const byCity = {};
+  d.monthly.forEach(r => { (byCity[r.city] ??= {})[r.month] = r.pm25; });
+  const months = [...new Set(d.monthly.map(r => r.month))].sort();
+  const sel = document.getElementById("citySel");
+  sel.innerHTML = cities.map(c => `<option>${c}</option>`).join("");
+  const trend = new Chart(document.getElementById("monthly"), {
+    type: "line",
+    data: { labels: months, datasets: [
+      { label: cities[0], data: months.map(mo => byCity[cities[0]][mo]), borderColor: ACCENT, pointRadius: 0, tension: 0.3 },
+      { label: "Bengaluru", data: months.map(mo => byCity["Bengaluru"][mo]), borderColor: "#7f7f7f", pointRadius: 0, tension: 0.3 },
+    ]},
+    options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: "PM2.5 µg/m³" } } } },
+  });
+  sel.addEventListener("change", () => {
+    trend.data.datasets[0].label = sel.value;
+    trend.data.datasets[0].data = months.map(mo => byCity[sel.value][mo]);
+    trend.update();
+  });
+});
+</script>
+</body>
+</html>
