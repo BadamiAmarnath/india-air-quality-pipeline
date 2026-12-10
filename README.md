@@ -8,10 +8,10 @@ A daily batch pipeline on real, public data. Every morning at 06:30 IST it colle
 day's hourly air quality (PM2.5, PM10, NO₂, SO₂, O₃, CO, AQI) and weather (temperature,
 humidity, rain, wind) for 20 Indian cities, lands the raw JSON in a Snowflake stage, models it
 with dbt into a star schema with India's CPCB AQI categories, and checks the result. Airflow
-schedules it, GitHub Actions tests every push, and a Tableau Public dashboard shows the findings.
+schedules it, GitHub Actions tests every push, and a live dashboard on GitHub Pages shows the findings.
 
 **Stack:** Python · Open-Meteo APIs · Snowflake (internal stage, VARIANT) · dbt Core ·
-Apache Airflow 3.4 (Docker) · DuckDB (local runs and CI) · GitHub Actions · Tableau Public
+Apache Airflow 3.4 (Docker) · DuckDB (local runs and CI) · GitHub Actions · GitHub Pages dashboard
 
 ## Architecture
 
@@ -22,7 +22,7 @@ flowchart LR
     STAGE[("Snowflake stage<br/>@raw.landing")]
     RAW[("RAW tables<br/>VARIANT, 1 row per city-day")]
     DBT["dbt: staging → intermediate → marts<br/>star schema + tests"]
-    DASH["Tableau Public<br/>dashboard"]
+    DASH["Dashboard<br/>GitHub Pages"]
     AF["Airflow 3.4 in Docker<br/>daily 06:30 IST"]
     CI["GitHub Actions<br/>ruff · pytest · dbt build on DuckDB"]
 
