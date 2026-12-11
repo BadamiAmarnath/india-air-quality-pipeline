@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>India Air Quality Dashboard</title>
-<meta name="description" content="Hourly air quality and weather for 20 Indian cities, from a daily Snowflake + dbt + Airflow pipeline.">
+<meta name="description" content="Hourly air quality and weather for 20 Indian cities, refreshed every morning by a Python + DuckDB + dbt pipeline on GitHub Actions.">
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e3df;
@@ -46,7 +46,7 @@
 <body>
 <main>
   <h1>Which Indian cities have the worst air?</h1>
-  <p class="sub">PM2.5 and weather, hourly, for 20 cities. Updated daily by an Airflow → Snowflake → dbt pipeline.
+  <p class="sub">PM2.5 and weather, hourly, for 20 cities. Updated every morning by the pipeline on GitHub Actions (Open-Meteo → DuckDB → dbt).
     <span id="range"></span></p>
 
   <div class="kpis" id="kpis"></div>

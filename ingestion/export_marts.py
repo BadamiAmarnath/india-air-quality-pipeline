@@ -61,6 +61,8 @@ def write_csv(path: Path, columns: list[str], rows: list[tuple]) -> None:
 
 
 # Small aggregates for the web dashboard (docs/index.html, served by GitHub Pages).
+# Every query has a full ORDER BY, so the same data always gives the same file and a
+# re-run with no new data does not create a commit.
 SITE_QUERIES = {
     "meta": """
         select cast(min(date_day) as varchar) as first_day, cast(max(date_day) as varchar) as last_day,
@@ -78,7 +80,7 @@ SITE_QUERIES = {
         cross join last_day
         where f.date_day > last_day.d - 365
         group by c.city_name, c.region
-        order by avg_12m desc
+        order by avg_12m desc, city
     """,
     "categories": """
         with last_day as (select max(date_day) as d from marts.fct_city_daily)
@@ -88,6 +90,7 @@ SITE_QUERIES = {
         cross join last_day
         where f.date_day > last_day.d - 365
         group by c.city_name, f.cpcb_pm25_category
+        order by city, category
     """,
     "heatmap": """
         select c.city_name as city, h.hour_of_day as hour, round(avg(h.pm2_5_ugm3), 1) as pm25
@@ -96,6 +99,7 @@ SITE_QUERIES = {
         join marts.dim_date d on d.date_day = h.date_day
         where d.month in (10, 11, 12, 1, 2)
         group by c.city_name, h.hour_of_day
+        order by city, hour
     """,
     "monthly": """
         select c.city_name as city, d.year_month as month, round(avg(f.avg_pm2_5_ugm3), 1) as pm25
@@ -103,7 +107,7 @@ SITE_QUERIES = {
         join marts.dim_city c on c.city_id = f.city_id
         join marts.dim_date d on d.date_day = f.date_day
         group by c.city_name, d.year_month
-        order by d.year_month
+        order by month, city
     """,
     "weather": """
         with days as (
@@ -124,6 +128,7 @@ SITE_QUERIES = {
         select 'rain', case when is_rainy_day then 'Rainy day (2.5+ mm)' else 'Dry day' end,
                count(*), round(100 * (avg(ratio) - 1), 1)
         from rel group by is_rainy_day
+        order by factor, bucket
     """,
 }
 

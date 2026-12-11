@@ -5,12 +5,12 @@
 
 **Which Indian cities have the worst air, at what hours, and does rain or wind clean it?**
 
-A daily batch pipeline on real, public data. Every morning at 06:30 IST it collects the previous
-day's hourly air quality (PM2.5, PM10, NO₂, SO₂, O₃, CO, AQI) and weather (temperature,
-humidity, rain, wind) for 20 Indian cities, lands the raw JSON in a Snowflake stage, models it
-with dbt into a star schema with India's CPCB AQI categories, and checks the result. A GitHub
-Actions schedule runs it every morning (the same steps are an Airflow DAG for local runs),
-GitHub Actions also tests every push, and a live dashboard on GitHub Pages shows the findings.
+A daily batch pipeline on real, public data. Every morning at 06:30 IST a GitHub Actions
+schedule collects the previous day's hourly air quality (PM2.5, PM10, NO₂, SO₂, O₃, CO, AQI) and
+weather (temperature, humidity, rain, wind) for 20 Indian cities, loads the raw JSON into DuckDB,
+models it with dbt into a star schema with India's CPCB AQI categories, checks the result and
+refreshes a live dashboard on GitHub Pages. The same steps are an Airflow DAG for local runs, the
+loader can land the raw JSON in a Snowflake stage instead, and GitHub Actions tests every push.
 
 **Stack:** Python · Open-Meteo APIs · Snowflake (internal stage, VARIANT) · dbt Core ·
 Apache Airflow 3.4 (Docker) · DuckDB (local runs and CI) · GitHub Actions · GitHub Pages dashboard
@@ -25,7 +25,7 @@ flowchart LR
     RAW[("RAW tables<br/>VARIANT, 1 row per city-day")]
     DBT["dbt: staging → intermediate → marts<br/>star schema + tests"]
     DASH["Dashboard<br/>GitHub Pages"]
-    GHA["GitHub Actions schedule<br/>daily 06:30 IST"]
+    GHA["GitHub Actions schedule<br/>daily 06:30 IST, on DuckDB"]
     AF["Airflow 3.4 in Docker<br/>same steps, local runs"]
     CI["GitHub Actions<br/>ruff · pytest · dbt build on DuckDB"]
 
@@ -38,6 +38,9 @@ flowchart LR
     AF -. "runs every step" .-> API
     CI -. "tests every push" .-> DBT
 ```
+
+The diagram shows the Snowflake path. On DuckDB (the daily GitHub Actions run, local runs and CI)
+`load.py` reads the same JSON files straight into the RAW tables.
 
 The daily Airflow DAG (`aq_daily_pipeline`):
 
