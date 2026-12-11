@@ -1,14 +1,16 @@
 # India Air Quality & Weather Pipeline
 
 [![CI](https://github.com/BadamiAmarnath/india-air-quality-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/BadamiAmarnath/india-air-quality-pipeline/actions/workflows/ci.yml)
+[![Daily pipeline](https://github.com/BadamiAmarnath/india-air-quality-pipeline/actions/workflows/daily.yml/badge.svg)](https://github.com/BadamiAmarnath/india-air-quality-pipeline/actions/workflows/daily.yml)
 
 **Which Indian cities have the worst air, at what hours, and does rain or wind clean it?**
 
 A daily batch pipeline on real, public data. Every morning at 06:30 IST it collects the previous
 day's hourly air quality (PM2.5, PM10, NO₂, SO₂, O₃, CO, AQI) and weather (temperature,
 humidity, rain, wind) for 20 Indian cities, lands the raw JSON in a Snowflake stage, models it
-with dbt into a star schema with India's CPCB AQI categories, and checks the result. Airflow
-schedules it, GitHub Actions tests every push, and a live dashboard on GitHub Pages shows the findings.
+with dbt into a star schema with India's CPCB AQI categories, and checks the result. A GitHub
+Actions schedule runs it every morning (the same steps are an Airflow DAG for local runs),
+GitHub Actions also tests every push, and a live dashboard on GitHub Pages shows the findings.
 
 **Stack:** Python · Open-Meteo APIs · Snowflake (internal stage, VARIANT) · dbt Core ·
 Apache Airflow 3.4 (Docker) · DuckDB (local runs and CI) · GitHub Actions · GitHub Pages dashboard
@@ -23,7 +25,8 @@ flowchart LR
     RAW[("RAW tables<br/>VARIANT, 1 row per city-day")]
     DBT["dbt: staging → intermediate → marts<br/>star schema + tests"]
     DASH["Dashboard<br/>GitHub Pages"]
-    AF["Airflow 3.4 in Docker<br/>daily 06:30 IST"]
+    GHA["GitHub Actions schedule<br/>daily 06:30 IST"]
+    AF["Airflow 3.4 in Docker<br/>same steps, local runs"]
     CI["GitHub Actions<br/>ruff · pytest · dbt build on DuckDB"]
 
     API -- "extract.py: retries, validation" --> FILES
@@ -31,6 +34,7 @@ flowchart LR
     STAGE -- "COPY INTO, replace the date" --> RAW
     RAW --> DBT
     DBT -- "export_marts.py: CSV" --> DASH
+    GHA -. "runs every step" .-> API
     AF -. "runs every step" .-> API
     CI -. "tests every push" .-> DBT
 ```
@@ -47,13 +51,16 @@ resolve_target_date ─┬─> extract_air_quality ─┬─> load_raw ─> dbt_
 | | |
 |---|---|
 | Cities | 20, every region of India |
-| History | 1 Jan 2024 → 6 Dec 2026: 1,071 days, one new day every morning |
+| History | 1 Jan 2024 onward: 1,071 days on 6 Dec 2026, one new day every morning |
 | Raw documents | 42,840 (21,420 per source = 20 cities × 1,071 days) |
 | Hourly fact rows | 514,080 in `fct_city_hourly` (20 × 24 × 1,071) |
 | Backfill | 1,400 API requests (one per city per month per source), 0 failed; then daily loads |
 | dbt | 9 models, 1 seed, 62 data tests: all pass on the full history (build: 30 s on DuckDB) |
 | Python tests | 42 pytest tests (no network) + 6 Airflow DAG tests |
 | Cost | ₹0: free APIs, Snowflake trial, GitHub Actions free for public repos |
+
+The counts above are from 6 Dec 2026. The daily run adds 20 city-days each morning; the
+dashboard always shows the current range.
 
 ## Findings
 
@@ -153,6 +160,15 @@ Open http://localhost:8080 (user `airflow`, password `airflow`) and switch on
 `aq_daily_pipeline`. It runs at 06:30 IST for the previous day. If the laptop was off,
 Airflow catches up on the missed days when it starts again. To run one date by hand, trigger
 it with `{"target_date": "2026-11-24"}`.
+
+### 4. Every day on GitHub Actions (no laptop needed)
+
+`.github/workflows/daily.yml` runs the same steps at 06:30 IST every day on DuckDB: extract
+yesterday, load, dbt source freshness, `dbt build`, row-count checks, then it commits the
+refreshed `docs/data.json`, so the GitHub Pages dashboard updates itself. The warehouse is kept
+between runs in the Actions cache; the first run (or one after the cache expires) rebuilds the
+history with the backfill, and a run after a missed day fetches every missing day. To process
+one date by hand: Actions → Daily pipeline → Run workflow, with `target_date`.
 
 ## The commands
 
