@@ -1,6 +1,6 @@
 name: Daily pipeline
 
-# Every morning at 06:30 IST: collect the previous day's air quality and weather for the
+# Every morning at 06:47 IST: collect the previous day's air quality and weather for the
 # 20 cities, load it into DuckDB, rebuild every dbt model and test, check the row counts and
 # refresh the GitHub Pages dashboard. The same steps as the Airflow DAG `aq_daily_pipeline`.
 #
@@ -10,7 +10,9 @@ name: Daily pipeline
 
 on:
   schedule:
-    - cron: "0 1 * * *" # 01:00 UTC = 06:30 IST
+    # 01:17 UTC = 06:47 IST. Not on the hour: GitHub delays or drops scheduled runs at the
+    # start of an hour when it is busy (the 01:00 UTC slot did not fire on 12 Dec 2026).
+    - cron: "17 1 * * *"
   workflow_dispatch:
     inputs:
       target_date:

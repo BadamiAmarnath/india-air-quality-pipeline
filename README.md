@@ -5,7 +5,7 @@
 
 **Which Indian cities have the worst air, at what hours, and does rain or wind clean it?**
 
-A daily batch pipeline on real, public data. Every morning at 06:30 IST a GitHub Actions
+A daily batch pipeline on real, public data. Every morning at 06:47 IST a GitHub Actions
 schedule collects the previous day's hourly air quality (PM2.5, PM10, NO₂, SO₂, O₃, CO, AQI) and
 weather (temperature, humidity, rain, wind) for 20 Indian cities, loads the raw JSON into DuckDB,
 models it with dbt into a star schema with India's CPCB AQI categories, checks the result and
@@ -25,7 +25,7 @@ flowchart LR
     RAW[("RAW tables<br/>VARIANT, 1 row per city-day")]
     DBT["dbt: staging → intermediate → marts<br/>star schema + tests"]
     DASH["Dashboard<br/>GitHub Pages"]
-    GHA["GitHub Actions schedule<br/>daily 06:30 IST, on DuckDB"]
+    GHA["GitHub Actions schedule<br/>daily 06:47 IST, on DuckDB"]
     AF["Airflow 3.4 in Docker<br/>same steps, local runs"]
     CI["GitHub Actions<br/>ruff · pytest · dbt build on DuckDB"]
 
@@ -166,7 +166,7 @@ it with `{"target_date": "2026-11-24"}`.
 
 ### 4. Every day on GitHub Actions (no laptop needed)
 
-`.github/workflows/daily.yml` runs the same steps at 06:30 IST every day on DuckDB: extract
+`.github/workflows/daily.yml` runs the same steps at 06:47 IST every day on DuckDB: extract
 yesterday, load, dbt source freshness, `dbt build`, row-count checks, then it commits the
 refreshed `docs/data.json`, so the GitHub Pages dashboard updates itself. The warehouse is kept
 between runs in the Actions cache; the first run (or one after the cache expires) rebuilds the
