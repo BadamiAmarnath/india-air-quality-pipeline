@@ -1,0 +1,136 @@
+name: Daily Snowflake load
+
+# Runs right after the "Daily pipeline" (DuckDB) workflow succeeds: loads every day that is
+# not yet in Snowflake (normally just yesterday) into the RAW tables through the internal
+# stage (PUT + COPY INTO), then builds every dbt model and test on Snowflake.
+#
+# A separate workflow on purpose: if Snowflake is unavailable (for example after the trial
+# account ends), only this workflow fails; the DuckDB run and the dashboard are not affected.
+#
+# Needs (repo settings): secret SNOWFLAKE_ACCOUNT (account identifier, ORGNAME-ACCOUNTNAME),
+# secret SNOWFLAKE_PRIVATE_KEY (the service user's key, secrets/snowflake_key.p8) and
+# variable SNOWFLAKE_ENABLED = true. Set SNOWFLAKE_ENABLED to false to switch it off.
+
+on:
+  workflow_run:
+    workflows: ["Daily pipeline"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: "Load only this date (YYYY-MM-DD). Empty = every day not yet in Snowflake, up to yesterday (IST)."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snowflake-daily
+  cancel-in-progress: false
+
+env:
+  WAREHOUSE: snowflake
+  HISTORY_START: "2024-01-01"
+  SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+
+jobs:
+  snowflake:
+    name: Extract, load into Snowflake, dbt build, checks
+    if: >-
+      vars.SNOWFLAKE_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Write the Snowflake key to a temporary file
+        env:
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/snowflake_key.p8"
+          printf '%s\n' "$SNOWFLAKE_PRIVATE_KEY" | tr -d '\r' > "$key"
+          chmod 600 "$key"
+          echo "SNOWFLAKE_PRIVATE_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Decide which days to load
+        id: days
+        env:
+          TARGET_DATE: ${{ inputs.target_date }}
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import os
+          from zoneinfo import ZoneInfo
+
+          from ingestion.config import get_settings
+          from ingestion.warehouse import connect_warehouse
+
+          yesterday = dt.datetime.now(ZoneInfo("Asia/Kolkata")).date() - dt.timedelta(days=1)
+          target = os.environ.get("TARGET_DATE", "").strip()
+          if target:
+              start = end = dt.date.fromisoformat(target)
+          else:
+              start, end = dt.date.fromisoformat(os.environ["HISTORY_START"]), yesterday
+              wh = connect_warehouse(get_settings())
+              _, rows = wh.fetch(
+                  "select least((select max(data_date) from raw.air_quality_hourly),"
+                  " (select max(data_date) from raw.weather_hourly))"
+              )
+              wh.close()
+              last = rows[0][0]
+              if last:
+                  start = last + dt.timedelta(days=1)
+          print(f"days to load: {start} .. {end}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"start={start}\nend={end}\nfetch={'true' if start <= end else 'false'}\n")
+              out.write(f"single={'true' if start == end else 'false'}\n")
+          PY
+
+      - name: Extract and load one day (the normal daily run)
+        if: steps.days.outputs.fetch == 'true' && steps.days.outputs.single == 'true'
+        env:
+          DAY: ${{ steps.days.outputs.end }}
+        run: |
+          python -m ingestion.extract --source air_quality --date "$DAY"
+          python -m ingestion.extract --source weather --date "$DAY"
+          python -m ingestion.load --date "$DAY"
+
+      - name: Backfill and load several days (catching up)
+        if: steps.days.outputs.fetch == 'true' && steps.days.outputs.single != 'true'
+        env:
+          START: ${{ steps.days.outputs.start }}
+          END: ${{ steps.days.outputs.end }}
+        run: python -m ingestion.backfill --start "$START" --end "$END" --load
+
+      - name: dbt deps
+        if: steps.days.outputs.fetch == 'true'
+        run: python -m ingestion.run_dbt deps
+
+      - name: dbt source freshness
+        if: steps.days.outputs.fetch == 'true'
+        run: python -m ingestion.run_dbt source freshness
+
+      - name: dbt build (every model and every test)
+        if: steps.days.outputs.fetch == 'true'
+        run: python -m ingestion.run_dbt build
+
+      - name: Row-count checks
+        if: steps.days.outputs.fetch == 'true'
+        env:
+          DAY: ${{ steps.days.outputs.end }}
+        run: python -m ingestion.checks --date "$DAY"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/snowflake_key.p8"
